@@ -1,0 +1,74 @@
+# Disque persistant des images téléversées (le "défi technique" du projet)
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: blog-media
+  namespace: blog-cms
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 500Mi
+---
+# API Express : lit le JWT dans le Secret, range les images dans le PVC blog-media
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blog-backend
+  namespace: blog-cms
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: blog-backend }
+  template:
+    metadata:
+      labels: { app: blog-backend }
+    spec:
+      securityContext:
+        fsGroup: 1000          # l'utilisateur "node" (uid 1000) peut écrire dans le volume
+      containers:
+        - name: backend
+          image: blog-cms-backend:1.0
+          imagePullPolicy: Never   # image chargée avec "minikube image load"
+          ports:
+            - containerPort: 5000
+          env:
+            - name: MONGO_URI
+              value: mongodb://blog-mongo:27017/blog
+            - name: UPLOAD_DIR
+              value: /app/uploads
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: blog-backend-secret
+                  key: JWT_SECRET
+          volumeMounts:
+            - name: media
+              mountPath: /app/uploads
+          readinessProbe:
+            httpGet: { path: /api/ready, port: 5000 }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /api/health, port: 5000 }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests: { memory: 128Mi, cpu: 100m }
+            limits: { memory: 512Mi }
+      volumes:
+        - name: media
+          persistentVolumeClaim:
+            claimName: blog-media
+---
+# Nom stable du backend : blog-backend:5000 (le même nom que dans nginx.conf)
+apiVersion: v1
+kind: Service
+metadata:
+  name: blog-backend
+  namespace: blog-cms
+spec:
+  selector: { app: blog-backend }
+  ports:
+    - port: 5000
+      targetPort: 5000
