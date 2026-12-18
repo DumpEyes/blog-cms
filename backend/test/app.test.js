@@ -29,10 +29,16 @@ const articleBody = { title: 'Un article', content: 'Un texte simple.' }
 before(async () => {
   dir = await mkdtemp(join(tmpdir(), 'blog-cms-test-'))
   client = request(createApp({ secret, uploadDir: dir }))
-  docker('run', '--rm', '-d', '--name', container, '-p', '127.0.0.1::27017', 'mongo:8.0')
-  running = true
-  const port = docker('port', container, '27017/tcp').split(':').at(-1)
-  await mongoose.connect('mongodb://127.0.0.1:' + port + '/blog_test', { serverSelectionTimeoutMS: 20000 })
+  if (process.env.MONGO_TEST_URI) {
+    // CI (Jenkins) : le pipeline fournit déjà un MongoDB temporaire
+    await mongoose.connect(process.env.MONGO_TEST_URI, { serverSelectionTimeoutMS: 20000 })
+  } else {
+    // Poste de développement : les tests lancent leur propre MongoDB
+    docker('run', '--rm', '-d', '--name', container, '-p', '127.0.0.1::27017', 'mongo:8.0')
+    running = true
+    const port = docker('port', container, '27017/tcp').split(':').at(-1)
+    await mongoose.connect('mongodb://127.0.0.1:' + port + '/blog_test', { serverSelectionTimeoutMS: 20000 })
+  }
   const passwordHash = await bcrypt.hash(password, 4)
   const accounts = [
     ['auteur', 'auteur'], ['autre', 'auteur'], ['editeur', 'éditeur'], ['admin', 'administrateur']
