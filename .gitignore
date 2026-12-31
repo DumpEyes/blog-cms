@@ -5,3 +5,6 @@ uploads/
 .env.*
 !.env.example
 coverage/
+
+# Archives locales de l'image Nagios (ne pas publier)
+monitoring/nagios/*.tar
